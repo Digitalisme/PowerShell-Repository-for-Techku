@@ -9,6 +9,40 @@
 
     $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 
+    # Request Administrator privileges (UAC) by relaunching this script elevated
+    if (-not $isAdmin) {
+        $scriptUrl = "https://raw.githubusercontent.com/Digitalisme/PowerShell-Repository-for-Techku/refs/heads/main/cleanram.ps1"
+        Write-Host "[*] Administrator privileges are required. Requesting elevation..." -ForegroundColor Yellow
+
+        # Run from local file when available, otherwise re-download (irm | iex usage)
+        if ($PSCommandPath) {
+            $relaunch = "`$global:TechkuElevatedChild = `$true; & '$($PSCommandPath -replace "'", "''")'"
+        } else {
+            $relaunch = "`$global:TechkuElevatedChild = `$true; Invoke-RestMethod '$scriptUrl' | Invoke-Expression"
+        }
+        $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($relaunch))
+        $psExe = (Get-Process -Id $PID).Path
+        if (-not $psExe) { $psExe = "powershell.exe" }
+
+        try {
+            Start-Process -FilePath $psExe -Verb RunAs -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", $encoded -ErrorAction Stop
+            Write-Host "[] RAM Cleaner launched in a new Administrator window." -ForegroundColor Green
+            Write-Host ""
+            Write-Host "Press any key to continue..." -ForegroundColor Gray
+            $interactive = $true
+            try { $null = $Host.UI.RawUI.KeyAvailable } catch { $interactive = $false }
+            if ($interactive) {
+                $null = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
+            } else {
+                $null = Read-Host
+            }
+            return
+        } catch {
+            Write-Host "[!] Elevation was cancelled or failed. Continuing without Administrator rights." -ForegroundColor Yellow
+            Write-Host ""
+        }
+    }
+
     # Output Header
     Write-Host "=======================================================" -ForegroundColor Cyan
     Write-Host "                  SYSTEM RAM CLEANER                   " -ForegroundColor Cyan
@@ -210,7 +244,12 @@ public class Win32 {
         Write-Host "=======================================================" -ForegroundColor Cyan
     }
         Write-Host ""
-    Write-Host "Press any key to return to Techku Portal..." -ForegroundColor Gray
+    if ($global:TechkuElevatedChild) {
+        # Elevated window spawned by a non-admin run: just close when done
+        Write-Host "Press any key to close this window..." -ForegroundColor Gray
+    } else {
+        Write-Host "Press any key to return to Techku Portal..." -ForegroundColor Gray
+    }
     $interactive = $true
     try { $null = $Host.UI.RawUI.KeyAvailable } catch { $interactive = $false }
     if ($interactive) {
@@ -218,7 +257,7 @@ public class Win32 {
     } else {
         $null = Read-Host
     }
-    if (-not $global:TechkuPortalActive) {
+    if (-not $global:TechkuPortalActive -and -not $global:TechkuElevatedChild) {
         Write-Host "[*] Redirecting back to Techku Portal..." -ForegroundColor Gray
         Invoke-RestMethod "https://raw.githubusercontent.com/Digitalisme/PowerShell-Repository-for-Techku/refs/heads/main/home.ps1" | Invoke-Expression
     }
