@@ -38,10 +38,12 @@
 
     $exitPortal = $false
     while (-not $exitPortal) {
-        $options = @(
-            "Run RAM Cleaner (Optimisasi RAM)",
-            "Exit"
-        )
+        $options = @("Run RAM Cleaner (Optimisasi RAM)")
+        if (-not $isAdmin) {
+            $options += "Run as Administrator (Buka ulang dengan hak Admin)"
+        }
+        $options += "Exit"
+        if ($selectedIndex -ge $options.Count) { $selectedIndex = 0 }
 
         $running = $true
         while ($running) {
@@ -119,8 +121,9 @@
             }
         }
 
-        # Action routing
-        if ($selectedIndex -eq 0) {
+        # Action routing (by option label, since the list changes with privilege)
+        $selectedOption = $options[$selectedIndex]
+        if ($selectedOption -like "Run RAM Cleaner*") {
             Clear-Host
             Write-Host "=======================================================" -ForegroundColor Cyan
             Write-Host "               RUNNING RAM CLEANER                     " -ForegroundColor Cyan
@@ -143,6 +146,47 @@
                         $null = Read-Host
                     }
                 }
+        } elseif ($selectedOption -like "Run as Administrator*") {
+            Clear-Host
+            Write-Host "=======================================================" -ForegroundColor Cyan
+            Write-Host "             RELAUNCH AS ADMINISTRATOR                 " -ForegroundColor Cyan
+            Write-Host "=======================================================" -ForegroundColor Cyan
+            Write-Host ""
+            Write-Host "[*] Requesting Administrator privileges (UAC prompt)..." -ForegroundColor Gray
+
+            # Use the same PowerShell host that is running now (powershell.exe or pwsh.exe)
+            $psExe = $null
+            try { $psExe = (Get-Process -Id $PID -ErrorAction Stop).Path } catch {}
+            if (-not $psExe -or ($psExe -notmatch '(?i)(powershell|pwsh)(\.exe)?$')) {
+                $psExe = "powershell.exe"
+            }
+
+            # The portal runs from the web (irm | iex), so the elevated window re-downloads home.ps1
+            $homeUrl = "https://raw.githubusercontent.com/Digitalisme/PowerShell-Repository-for-Techku/refs/heads/main/home.ps1"
+            $elevatedCommand = "irm '$homeUrl' | iex"
+            $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($elevatedCommand))
+
+            try {
+                Start-Process -FilePath $psExe `
+                    -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-NoExit", "-EncodedCommand", $encoded `
+                    -Verb RunAs -ErrorAction Stop
+                Write-Host "[+] Techku Portal opened in a new Administrator window." -ForegroundColor Green
+                Write-Host "    This window will now close the portal." -ForegroundColor Gray
+                Start-Sleep -Seconds 2
+                $exitPortal = $true
+                $global:TechkuPortalActive = $false
+            } catch {
+                Write-Host "[!] Failed to start as Administrator." -ForegroundColor Red
+                Write-Host "    The UAC prompt was cancelled or elevation is not allowed." -ForegroundColor Red
+                Write-Host "    Details: $($_.Exception.Message)" -ForegroundColor DarkGray
+                Write-Host ""
+                Write-Host "Press any key to return to menu..." -ForegroundColor Gray
+                if ($interactive) {
+                    $null = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
+                } else {
+                    $null = Read-Host
+                }
+            }
         } else {
             Clear-Host
             Write-Host "Exiting Techku Portal. Goodbye!" -ForegroundColor Yellow
