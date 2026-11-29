@@ -18,18 +18,23 @@
         return
     }
 
-    # Atur dimensi minimum jendela terminal jika didukung
+    # Atur dimensi minimum jendela terminal jika didukung.
+    # Frame game setinggi 33 baris, jadi jendela minimal 35 baris agar layar tidak ter-scroll.
+    $MinWidth = 70
+    $MinHeight = 35
     try {
-        if ($Host.UI.RawUI.WindowSize.Width -lt 70) {
-            $size = $Host.UI.RawUI.WindowSize
-            $size.Width = 70
-            $Host.UI.RawUI.WindowSize = $size
-        }
-        if ($Host.UI.RawUI.WindowSize.Height -lt 30) {
-            $size = $Host.UI.RawUI.WindowSize
-            $size.Height = 30
-            $Host.UI.RawUI.WindowSize = $size
-        }
+        $raw = $Host.UI.RawUI
+        # Buffer harus minimal sebesar jendela, kalau tidak WindowSize akan error
+        $buf = $raw.BufferSize
+        if ($buf.Width -lt $MinWidth) { $buf.Width = $MinWidth }
+        if ($buf.Height -lt $MinHeight) { $buf.Height = $MinHeight }
+        $raw.BufferSize = $buf
+    } catch {}
+    try {
+        $size = $Host.UI.RawUI.WindowSize
+        if ($size.Width -lt $MinWidth) { $size.Width = $MinWidth }
+        if ($size.Height -lt $MinHeight) { $size.Height = $MinHeight }
+        $Host.UI.RawUI.WindowSize = $size
     } catch {}
 
     # Konfigurasi Kode Warna ANSI (Warna 24-bit True Color)
@@ -37,6 +42,33 @@
         return "$([char]27)[38;2;$r;$g;${b}m"
     }
     $Reset = "$([char]27)[0m"
+
+    # Judul ASCII Art "TETRIS" (dipakai di layar awal & layar game)
+    $TitleArt = @(
+        "████████╗███████╗████████╗██████╗ ██╗███████╗",
+        "╚══██╔══╝██╔════╝╚══██╔══╝██╔══██╗██║██╔════╝",
+        "   ██║   █████╗     ██║   ██████╔╝██║███████╗",
+        "   ██║   ██╔══╝     ██║   ██╔══██╗██║╚════██║",
+        "   ██║   ███████╗   ██║   ██║  ██║██║███████║",
+        "   ╚═╝   ╚══════╝   ╚═╝   ╚═╝  ╚═╝╚═╝╚══════╝"
+    )
+
+    # Bunyi beep aman (beberapa host/sistem tidak mendukung Console.Beep)
+    function Play-Beep ($freq, $duration) {
+        try { [Console]::Beep($freq, $duration) } catch {}
+    }
+
+    # Baca satu tombol yang DITEKAN tanpa memblokir.
+    # KeyAvailable juga bernilai true untuk event "tombol dilepas" (key-up); jika hanya
+    # membaca IncludeKeyDown, ReadKey akan menunggu (game macet) sampai tombol berikutnya.
+    # Karena itu event key-up ikut dibaca lalu dibuang. Mengembalikan $null jika tidak ada.
+    function Read-KeyPress {
+        while ($Host.UI.RawUI.KeyAvailable) {
+            $k = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown,IncludeKeyUp")
+            if ($k.KeyDown) { return $k }
+        }
+        return $null
+    }
 
     # Definisi Bentuk & Warna Tetromino Standar (7-Mino)
     $Shapes = @{
@@ -234,7 +266,7 @@
         $global:currentColor = $Shapes[$type].Color
         
         $matrixWidth = $global:currentMatrix[0].Count
-        $global:currentX = [Math]::Floor(($BoardWidth - $matrixWidth) / 2)
+        $global:currentX = [int][Math]::Floor(($BoardWidth - $matrixWidth) / 2)
         $global:currentY = 0
         
         # Game Over jika langsung menabrak balok lain saat spawn
@@ -318,13 +350,13 @@
             if (-not $base) { $base = 800 }
             $global:Score += $base * ($global:Level + 1)
             
-            $newLevel = [Math]::Floor($global:LinesCleared / 10)
+            $newLevel = [int][Math]::Floor($global:LinesCleared / 10)
             if ($newLevel -gt $global:Level) {
                 $global:Level = $newLevel
-                [Console]::Beep(880, 120) # Efek suara naik level
+                Play-Beep 880 120 # Efek suara naik level
             }
             else {
-                [Console]::Beep(440, 60)  # Efek suara membersihkan baris
+                Play-Beep 440 60  # Efek suara membersihkan baris
             }
         }
     }
@@ -359,20 +391,20 @@
         
         # ANSI Escape Code: Geser kursor ke (0,0) untuk menggambar tanpa kedip
         $frame.Add("$([char]27)[H")
-        
+
         $uiColor = Get-AnsiColor 0 180 255 # Warna Frame Biru Neon
-        
-        # 1. Header ASCII Art Tetris yang Mewah
+
+        # 1. Header ASCII Art Tetris (gradasi cyan -> magenta)
+        $titleColors = @(
+            (Get-AnsiColor 0 240 255), (Get-AnsiColor 0 200 255), (Get-AnsiColor 100 150 255),
+            (Get-AnsiColor 180 100 255), (Get-AnsiColor 255 50 255), (Get-AnsiColor 255 0 255)
+        )
+        for ($t = 0; $t -lt $TitleArt.Count; $t++) {
+            $frame.Add("      $($titleColors[$t])$($TitleArt[$t])$Reset")
+        }
+        $frame.Add("                 $(Get-AnsiColor 128 128 128)[ P O W E R S H E L L ]$Reset")
         $frame.Add("")
-        $frame.Add("   $(Get-AnsiColor 0 240 255)██████╗  ██████╗  ██████╗ ██████╗  █████╗ ██████╗$Reset")
-        $frame.Add("   $(Get-AnsiColor 0 200 255)╚══██╔══╝ ██╔════╝  ╚══██╔══╝██╔══██╗██╔══██╗██╔════╝$Reset")
-        $frame.Add("   $(Get-AnsiColor 100 150 255)   ██║    █████╗       ██║   ██████╔╝███████║╚█████╗ $Reset")
-        $frame.Add("   $(Get-AnsiColor 180 100 255)   ██║    ██╔══╝       ██║   ██╔══██╗██╔══██║ ╚═══██╗$Reset")
-        $frame.Add("   $(Get-AnsiColor 255 50 255)   ██║    ███████╗     ██║   ██║  ██║██║  ██║██████╔╝$Reset")
-        $frame.Add("   $(Get-AnsiColor 255 0 255)   ╚═╝    ╚══════╝     ╚═╝   ╚═╝  ╚═╝╚═╝  ╚═╝╚═════╝ $Reset")
-        $frame.Add("                    $(Get-AnsiColor 128 128 128)[ P O W E R S H E L L ]$Reset")
-        $frame.Add("")
-        
+
         # 2. Desain Layout Atas
         $frame.Add("   $uiColor╔════════════╗   ╔════════════════════╗   ╔════════════╗$Reset")
         $frame.Add("   $uiColor║    HOLD    ║   ║   PAPAN BERMAIN    ║   ║    NEXT    ║$Reset")
@@ -448,7 +480,7 @@
                     $line += "$(Get-AnsiColor 255 255 0)    GAME  PAUSED    $Reset"
                 }
                 else {
-                    $line += "$(Get-AnsiColor 255 255 255) Tekan P utk lanjut  $Reset"
+                    $line += "$(Get-AnsiColor 255 255 255) Tekan P utk lanjut $Reset"
                 }
             }
             elseif ($global:GameOver -and ($y -eq 9 -or $y -eq 10)) {
@@ -490,21 +522,21 @@
                 $line += "════════════$uiColor║$Reset"
             }
             elseif ($y -eq 6) {
-                $line += " SKOR:       $uiColor║$Reset"
+                $line += " SKOR:      $uiColor║$Reset"
             }
             elseif ($y -eq 7) {
-                $scoreStr = $global:Score.ToString().PadLeft(6, '0')
-                $line += "  $(Get-AnsiColor 255 255 0)$scoreStr$Reset    $uiColor║$Reset"
+                $scoreStr = $global:Score.ToString().PadLeft(6, '0').PadRight(10)
+                $line += "  $(Get-AnsiColor 255 255 0)$scoreStr$Reset$uiColor║$Reset"
             }
             elseif ($y -eq 8) {
-                $line += " LEVEL:      $uiColor║$Reset"
+                $line += " LEVEL:     $uiColor║$Reset"
             }
             elseif ($y -eq 9) {
                 $levelStr = $global:Level.ToString().PadRight(10)
                 $line += "  $(Get-AnsiColor 0 255 100)$levelStr$Reset$uiColor║$Reset"
             }
             elseif ($y -eq 10) {
-                $line += " BARIS:      $uiColor║$Reset"
+                $line += " BARIS:     $uiColor║$Reset"
             }
             elseif ($y -eq 11) {
                 $linesStr = $global:LinesCleared.ToString().PadRight(10)
@@ -514,25 +546,25 @@
                 $line += "════════════$uiColor║$Reset"
             }
             elseif ($y -eq 13) {
-                $line += " KONTROL:    $uiColor║$Reset"
+                $line += " KONTROL:   $uiColor║$Reset"
             }
             elseif ($y -eq 14) {
-                $line += " ←→/AD: Kiri$uiColor║$Reset"
+                $line += " ←→/AD:Gerak$uiColor║$Reset"
             }
             elseif ($y -eq 15) {
-                $line += " ↑/W: Putar  $uiColor║$Reset"
+                $line += " ↑/W: Putar $uiColor║$Reset"
             }
             elseif ($y -eq 16) {
-                $line += " ↓/S: Turun  $uiColor║$Reset"
+                $line += " ↓/S: Turun $uiColor║$Reset"
             }
             elseif ($y -eq 17) {
-                $line += " Spasi:Jatuh $uiColor║$Reset"
+                $line += " Spasi:Jatuh$uiColor║$Reset"
             }
             elseif ($y -eq 18) {
-                $line += " C: Simpan   $uiColor║$Reset"
+                $line += " C: Simpan  $uiColor║$Reset"
             }
             elseif ($y -eq 19) {
-                $line += "P:Jeda Q:Out $uiColor║$Reset"
+                $line += "P:Jeda Q:Out$uiColor║$Reset"
             }
             else {
                 $line += "            $uiColor║$Reset"
@@ -543,10 +575,10 @@
         
         # 5. Batas Bawah Layar
         $frame.Add("   $uiColor╚════════════╝   ╚════════════════════╝   ╚════════════╝$Reset")
-        $frame.Add("")
-        
-        # Tulis buffer ke layar sekaligus
-        [Console]::Write(($frame -join "`n"))
+
+        # Tulis buffer ke layar sekaligus. Baris pertama hanya berisi ESC[H (tanpa newline
+        # setelahnya) dan tidak ada newline di akhir, supaya layar tidak ter-scroll.
+        [Console]::Write($frame[0] + (($frame | Select-Object -Skip 1) -join "`n"))
     }
 
     # Halaman Selamat Datang / Start Screen
@@ -556,13 +588,10 @@
         $accentColor = Get-AnsiColor 255 0 255
         
         Write-Host ""
-        Write-Host "   $titleColor██████╗  ██████╗  ██████╗ ██████╗  █████╗ ██████╗$Reset"
-        Write-Host "   $titleColor╚══██╔══╝ ██╔════╝  ╚══██╔══╝██╔══██╗██╔══██╗██╔════╝$Reset"
-        Write-Host "   $titleColor   ██║    █████╗       ██║   ██████╔╝███████║╚█████╗ $Reset"
-        Write-Host "   $titleColor   ██║    ██╔══╝       ██║   ██╔══██╗██╔══██║ ╚═══██╗$Reset"
-        Write-Host "   $titleColor   ██║    ███████╗     ██║   ██║  ██║██║  ██║██████╔╝$Reset"
-        Write-Host "   $titleColor   ╚═╝    ╚══════╝     ╚═╝   ╚═╝  ╚═╝╚═╝  ╚═╝╚═════╝ $Reset"
-        Write-Host "                    [ P O W E R S H E L L ]" -ForegroundColor Gray
+        foreach ($artLine in $TitleArt) {
+            Write-Host "      $titleColor$artLine$Reset"
+        }
+        Write-Host "                 [ P O W E R S H E L L ]" -ForegroundColor Gray
         Write-Host ""
         Write-Host "   +--------------------------------------------------------+" -ForegroundColor DarkGray
         Write-Host "     Gunakan tombol keyboard berikut untuk bermain:" -ForegroundColor Gray
@@ -576,16 +605,39 @@
         Write-Host "   +--------------------------------------------------------+" -ForegroundColor DarkGray
         Write-Host ""
         
+        # Peringatan jika jendela terlalu kecil (frame akan ter-scroll / berantakan)
+        try {
+            $win = $Host.UI.RawUI.WindowSize
+            if ($win.Width -lt $MinWidth -or $win.Height -lt $MinHeight) {
+                Write-Host "   [!] Jendela terminal terlalu kecil ($($win.Width)x$($win.Height))." -ForegroundColor Yellow
+                Write-Host "       Perbesar ke minimal $($MinWidth)x$($MinHeight) agar tampilan tidak berantakan." -ForegroundColor Yellow
+                Write-Host ""
+            }
+        } catch {}
+
+        # Buang input yang tersisa (mis. key-up dari tombol Enter saat menjalankan script)
+        try { $Host.UI.RawUI.FlushInputBuffer() } catch {}
+
+        # Teks berkedip ditulis ulang di baris yang sama memakai carriage return,
+        # sehingga tidak menimpa daftar kontrol di atasnya.
         $blink = $true
-        while (-not $Host.UI.RawUI.KeyAvailable) {
-            $msg = if ($blink) { "     >>> TEKAN [TOMBOL APAPUN] UNTUK MEMULAI <<<     " } else { "                                                     " }
-            [Console]::Write("$([char]27)[18;0H$accentColor$msg$Reset")
-            $blink = -not $blink
-            Start-Sleep -Milliseconds 450
+        $elapsed = 450
+        $started = $false
+        while (-not $started) {
+            if ($elapsed -ge 450) {
+                $msg = if ($blink) { "     >>> TEKAN [TOMBOL APAPUN] UNTUK MEMULAI <<<     " } else { "                                                     " }
+                [Console]::Write("`r$accentColor$msg$Reset")
+                $blink = -not $blink
+                $elapsed = 0
+            }
+            if (Read-KeyPress) {
+                $started = $true
+            }
+            else {
+                Start-Sleep -Milliseconds 50
+                $elapsed += 50
+            }
         }
-        
-        # Konsumsi tombol input awal agar tidak terbawa ke dalam game
-        $null = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
         Clear-Host
     }
 
@@ -629,8 +681,9 @@
             
             # Tangani Tombol Input Non-Blocking
             $inputChanged = $false
-            while ($Host.UI.RawUI.KeyAvailable) {
-                $key = $Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown")
+            while (-not $global:GameOver) {
+                $key = Read-KeyPress
+                if (-not $key) { break }
                 if ($key.KeyDown) {
                     $code = $key.VirtualKeyCode
                     $char = $key.Character
@@ -688,7 +741,7 @@
                     elseif ($char -eq 'c' -or $char -eq 'C') {
                         # C (Hold Piece - Simpan/Tukar Bidak)
                         if (-not $global:Paused -and $global:CanHold) {
-                            if ($global:HoldPiece -eq $null) {
+                            if ($null -eq $global:HoldPiece) {
                                 $global:HoldPiece = $global:currentPieceType
                                 Spawn-NewPiece
                             }
@@ -708,6 +761,7 @@
                     }
                     elseif ($char -eq 'q' -or $char -eq 'Q') {
                         # Q (Quit/Keluar)
+                        $global:Paused = $false
                         $global:GameOver = $true
                         $inputChanged = $true
                     }
