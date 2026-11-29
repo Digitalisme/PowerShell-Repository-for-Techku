@@ -38,11 +38,16 @@
 
     $exitPortal = $false
     while (-not $exitPortal) {
-        $options = @("Run RAM Cleaner (Optimisasi RAM)")
+        $options = @(
+            "Run RAM Cleaner (Optimisasi RAM)",
+            "Exit"
+        )
+        # "Run as Administrator" sits at the very bottom, below a separator line
+        $adminIndex = -1
         if (-not $isAdmin) {
+            $adminIndex = $options.Count
             $options += "Run as Administrator (Buka ulang dengan hak Admin)"
         }
-        $options += "Exit"
         if ($selectedIndex -ge $options.Count) { $selectedIndex = 0 }
 
         $running = $true
@@ -76,6 +81,9 @@
                 Write-Host " Select an option to execute:" -ForegroundColor Gray
                 Write-Host ""
                 for ($i = 0; $i -lt $options.Count; $i++) {
+                    if ($i -eq $adminIndex) {
+                        Write-Host "     ------------------------------------------------------" -ForegroundColor DarkGray
+                    }
                     if ($i -eq $selectedIndex) {
                         # Highlighted choice
                         Write-Host "   > [ $($options[$i]) ]  " -ForegroundColor Black -BackgroundColor Cyan
@@ -103,6 +111,9 @@
                 Write-Host " Available Options:" -ForegroundColor Gray
                 Write-Host ""
                 for ($i = 0; $i -lt $options.Count; $i++) {
+                    if ($i -eq $adminIndex) {
+                        Write-Host "   ------------------------------------------------------" -ForegroundColor DarkGray
+                    }
                     Write-Host "   [$($i + 1)] $($options[$i])" -ForegroundColor White
                 }
                 Write-Host ""
